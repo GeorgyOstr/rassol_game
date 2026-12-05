@@ -2991,9 +2991,9 @@ int main(int argc, char** argv) {
         // music tension
         float target = 0.25f;
         if (state == PLAY) {
-            int near = 0;
-            for (auto& e : enemies) if (!e.dead && fabsf(e.x - P.x) < 650) near++;
-            target = 0.38f + near * 0.12f + (P.hp <= 2 ? 0.25f : 0.f);
+            int nearby = 0;
+            for (auto& e : enemies) if (!e.dead && fabsf(e.x - P.x) < 650) nearby++;
+            target = 0.38f + nearby * 0.12f + (P.hp <= 2 ? 0.25f : 0.f);
             if ((arenaLocked && !bossDead) || ultT > 0) target = 1.f;
         } else if (state == DEAD) target = 0.1f;
         else if (state == WIN) target = 0.5f;
