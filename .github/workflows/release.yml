@@ -21,7 +21,9 @@ jobs:
       # The static SDL2 build only changes with SDL_VERSION, so it is cached.
       - uses: actions/cache@v4
         id: sdl-cache
-        with: { path: sdl, key: sdl-linux-${{ env.SDL_VERSION }}-v1 }
+        with:
+          path: sdl
+          key: sdl-linux-${{ env.SDL_VERSION }}-v1
       - name: Install build deps
         if: steps.sdl-cache.outputs.cache-hit != 'true'
         run: |
@@ -60,7 +62,9 @@ jobs:
           install: mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja zip
       - uses: actions/cache@v4
         id: sdl-cache
-        with: { path: sdl, key: sdl-windows-${{ env.SDL_VERSION }}-v1 }
+        with:
+          path: sdl
+          key: sdl-windows-${{ env.SDL_VERSION }}-v1
       - name: Build static SDL2
         if: steps.sdl-cache.outputs.cache-hit != 'true'
         run: |
