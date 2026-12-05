@@ -1,0 +1,84 @@
+# Builds single-file Linux and Windows versions of the game and publishes them as a
+# GitHub release when a tag like v0.1.0 is pushed. Branch pushes only build, and the
+# builds are kept as workflow artifacts. SDL2 is built from source as a static library: its
+# default build loads X11/Wayland/audio at runtime, so the game needs no SDL install.
+name: release
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+env:
+  SDL_VERSION: 2.30.9
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04  # older glibc: the binary runs on more distros
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
+            libxi-dev libxss-dev libxfixes-dev libwayland-dev libxkbcommon-dev wayland-protocols \
+            libegl1-mesa-dev libgl1-mesa-dev libasound2-dev libpulse-dev libdbus-1-dev libudev-dev
+      - name: Build static SDL2
+        run: |
+          curl -sL https://github.com/libsdl-org/SDL/releases/download/release-$SDL_VERSION/SDL2-$SDL_VERSION.tar.gz | tar xz
+          cmake -S SDL2-$SDL_VERSION -B sdl-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSDL_SHARED=OFF -DSDL_STATIC=ON \
+            -DSDL_TEST=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DCMAKE_INSTALL_PREFIX=$PWD/sdl
+          cmake --build sdl-build && cmake --install sdl-build
+      - name: Build game
+        run: |
+          cmake -S . -B build -G Ninja -DRASSOL_STATIC=ON -DCMAKE_PREFIX_PATH=$PWD/sdl
+          cmake --build build
+          strip build/rassol
+          mkdir rassol-linux && cp build/rassol rassol-linux/
+          tar czf rassol-linux-x64.tar.gz rassol-linux
+      - uses: actions/upload-artifact@v4
+        with: { name: linux, path: rassol-linux-x64.tar.gz }
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          install: mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja zip
+      - name: Build static SDL2
+        run: |
+          curl -sL https://github.com/libsdl-org/SDL/releases/download/release-$SDL_VERSION/SDL2-$SDL_VERSION.tar.gz | tar xz
+          cmake -S SDL2-$SDL_VERSION -B sdl-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSDL_SHARED=OFF -DSDL_STATIC=ON \
+            -DSDL_TEST=OFF -DCMAKE_INSTALL_PREFIX=$PWD/sdl
+          cmake --build sdl-build && cmake --install sdl-build
+      - name: Build game
+        run: |
+          cmake -S . -B build -G Ninja -DRASSOL_STATIC=ON -DCMAKE_PREFIX_PATH=$PWD/sdl
+          cmake --build build
+          strip build/rassol.exe
+          mkdir rassol-windows && cp build/rassol.exe rassol-windows/
+          zip -r rassol-windows-x64.zip rassol-windows
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: rassol-windows-x64.zip }
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { merge-multiple: true }
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" rassol-linux-x64.tar.gz rassol-windows-x64.zip \
+            --repo "$GITHUB_REPOSITORY" --title "RASSOL $GITHUB_REF_NAME" --generate-notes

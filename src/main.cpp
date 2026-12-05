@@ -13,6 +13,7 @@
 #endif
 
 #include <algorithm>
+#include <cctype>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -2720,6 +2721,12 @@ struct Governor {
         }
     }
 };
+#ifdef _WIN32
+// Windows: no absolute nanosleep. Sleep whole milliseconds, the caller spins the rest.
+static void sleepNs(double ns) { if (ns > 1.5e6) SDL_Delay((Uint32)((ns - 1e6) / 1e6)); }
+enum { CPU_PROC, CPU_THREAD, CPU_WALL };
+static double cpuMs(int) { return SDL_GetPerformanceCounter() * 1000.0 / SDL_GetPerformanceFrequency(); }
+#else
 static void sleepNs(double ns) {
     if (ns <= 0) return;
     timespec t;
@@ -2728,7 +2735,9 @@ static void sleepNs(double ns) {
     t.tv_sec = at / 1000000000LL; t.tv_nsec = at % 1000000000LL;
     clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &t, nullptr);
 }
-static double cpuMs(clockid_t id) { timespec t; clock_gettime(id, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
+enum { CPU_PROC = CLOCK_PROCESS_CPUTIME_ID, CPU_THREAD = CLOCK_THREAD_CPUTIME_ID, CPU_WALL = CLOCK_MONOTONIC };
+static double cpuMs(int id) { timespec t; clock_gettime((clockid_t)id, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
+#endif
 
 // ============================================================================
 // MAIN
@@ -3028,12 +3037,12 @@ int main(int argc, char** argv) {
             static int slow = 0; static double sDt = 0, mDt = 0, sUp = 0, sRe = 0, mRe = 0, sPr = 0, mPr = 0; static int cnt = 0;
             double up = ms(now, tR0), re = ms(tR0, tR1), pr = ms(tR1, tP);
             slow += rawDt > 1.f / 60.f; sDt += dt * 1000; mDt = std::max(mDt, (double)rawDt * 1000); sUp += up; sRe += re; mRe = std::max(mRe, re); sPr += pr; mPr = std::max(mPr, pr);
-            static double c0 = cpuMs(CLOCK_PROCESS_CPUTIME_ID), m0 = cpuMs(CLOCK_THREAD_CPUTIME_ID), w0 = cpuMs(CLOCK_MONOTONIC);
+            static double c0 = cpuMs(CPU_PROC), m0 = cpuMs(CPU_THREAD), w0 = cpuMs(CPU_WALL);
             if (++cnt == 120) {
-                double wall = cpuMs(CLOCK_MONOTONIC);
+                double wall = cpuMs(CPU_WALL);
                 fprintf(stderr, "<60fps %d  dt %.2f rawmax %.2f  upd %.2f  rend %.2f/%.2f  present %.2f/%.2f  gpu %.2f/%.2f cpu %.0f%% (main %.0f%%) %.0fhz x%.2f parts %zu\n", slow, sDt / cnt, mDt, sUp / cnt, sRe / cnt, mRe, sPr / cnt, mPr,
-                        gpuT.cnt ? gpuT.sum / gpuT.cnt : 0.0, gpuT.mx, 100 * (cpuMs(CLOCK_PROCESS_CPUTIME_ID) - c0) / (wall - w0), 100 * (cpuMs(CLOCK_THREAD_CPUTIME_ID) - m0) / (wall - w0), 1.f / vsyncDt, gov.scale(), parts.size());
-                c0 = cpuMs(CLOCK_PROCESS_CPUTIME_ID); m0 = cpuMs(CLOCK_THREAD_CPUTIME_ID); w0 = wall;
+                        gpuT.cnt ? gpuT.sum / gpuT.cnt : 0.0, gpuT.mx, 100 * (cpuMs(CPU_PROC) - c0) / (wall - w0), 100 * (cpuMs(CPU_THREAD) - m0) / (wall - w0), 1.f / vsyncDt, gov.scale(), parts.size());
+                c0 = cpuMs(CPU_PROC); m0 = cpuMs(CPU_THREAD); w0 = wall;
                 gpuT.sum = gpuT.mx = 0; gpuT.cnt = 0;
                 slow = 0; sDt = mDt = sUp = sRe = mRe = sPr = mPr = 0; cnt = 0;
             }
