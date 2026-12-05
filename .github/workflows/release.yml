@@ -18,13 +18,19 @@ jobs:
     runs-on: ubuntu-22.04  # older glibc: the binary runs on more distros
     steps:
       - uses: actions/checkout@v4
+      # The static SDL2 build only changes with SDL_VERSION, so it is cached.
+      - uses: actions/cache@v4
+        id: sdl-cache
+        with: { path: sdl, key: sdl-linux-${{ env.SDL_VERSION }}-v1 }
       - name: Install build deps
+        if: steps.sdl-cache.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
             libxi-dev libxss-dev libxfixes-dev libwayland-dev libxkbcommon-dev wayland-protocols \
             libegl1-mesa-dev libgl1-mesa-dev libasound2-dev libpulse-dev libdbus-1-dev libudev-dev
       - name: Build static SDL2
+        if: steps.sdl-cache.outputs.cache-hit != 'true'
         run: |
           curl -sL https://github.com/libsdl-org/SDL/releases/download/release-$SDL_VERSION/SDL2-$SDL_VERSION.tar.gz | tar xz
           cmake -S SDL2-$SDL_VERSION -B sdl-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSDL_SHARED=OFF -DSDL_STATIC=ON \
@@ -32,6 +38,7 @@ jobs:
           cmake --build sdl-build && cmake --install sdl-build
       - name: Build game
         run: |
+          command -v ninja || sudo apt-get install -y ninja-build
           cmake -S . -B build -G Ninja -DRASSOL_STATIC=ON -DCMAKE_PREFIX_PATH=$PWD/sdl
           cmake --build build
           strip build/rassol
@@ -51,7 +58,11 @@ jobs:
         with:
           msystem: MINGW64
           install: mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja zip
+      - uses: actions/cache@v4
+        id: sdl-cache
+        with: { path: sdl, key: sdl-windows-${{ env.SDL_VERSION }}-v1 }
       - name: Build static SDL2
+        if: steps.sdl-cache.outputs.cache-hit != 'true'
         run: |
           curl -sL https://github.com/libsdl-org/SDL/releases/download/release-$SDL_VERSION/SDL2-$SDL_VERSION.tar.gz | tar xz
           cmake -S SDL2-$SDL_VERSION -B sdl-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSDL_SHARED=OFF -DSDL_STATIC=ON \
